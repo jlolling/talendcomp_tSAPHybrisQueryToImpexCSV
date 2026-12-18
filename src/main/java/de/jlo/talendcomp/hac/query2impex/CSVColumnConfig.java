@@ -27,8 +27,25 @@ public class CSVColumnConfig {
 		basicType = BasicDataType.getBasicTypeObjectByName(type);
 	}
 	
+	/**
+	 * Sets the type of the result column. The JDBC type decides, the type name of the database is only
+	 * used if the JDBC type is unknown.
+	 * @param type the type name of the database (ResultSetMetaData.getColumnTypeName)
+	 * @param sqlType the JDBC type (ResultSetMetaData.getColumnType, java.sql.Types)
+	 */
+	public void setDBType(String type, int sqlType) {
+		this.type = type;
+		basicType = BasicDataType.getBasicTypeByTypeObjects(sqlType);
+		if (basicType == BasicDataType.UNKNOWN && type != null) {
+			basicType = BasicDataType.getBasicTypeObjectByName(type);
+		}
+	}
+	
+	/**
+	 * @return true for text and CLOB columns, they are written in double quotes
+	 */
 	public boolean isString() {
-		return basicType == BasicDataType.CHARACTER;
+		return basicType == BasicDataType.CHARACTER || basicType == BasicDataType.CLOB;
 	}
 
 	public boolean isDouble() {

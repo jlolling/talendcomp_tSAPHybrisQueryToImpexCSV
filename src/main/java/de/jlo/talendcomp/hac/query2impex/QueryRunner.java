@@ -46,11 +46,11 @@ public class QueryRunner {
 		return false;
 	}
 	
-	private void addCSVColumnConfig(String column, int position, String type) {
+	private void addCSVColumnConfig(String column, int position, String type, int sqlType) {
 		CSVColumnConfig c = new CSVColumnConfig();
 		c.setColumnName(column);
 		c.setPosition(position);
-		c.setDBType(type);
+		c.setDBType(type, sqlType);
 		listCSVColumns.add(c);
 //		System.out.println(c);
 	}
@@ -58,7 +58,7 @@ public class QueryRunner {
 	public void executeQuery(String query) throws Exception {
 		this.query = query;
 		if (query == null || query.trim().isEmpty()) {
-			throw new IllegalStateException("No  given!");
+			throw new IllegalStateException("No query given!");
 		}
 		if (conn == null) {
 			throw new IllegalStateException("No connection given!");
@@ -74,6 +74,7 @@ public class QueryRunner {
 			resultset = stat.executeQuery(query);
 			resultset.setFetchSize(fetchSize);
 		} catch (Exception e) {
+			close();
 			throw new Exception("Execute query failed: " + e.getMessage() + " query: \n" + query, e);
 		}
 		rsmd = resultset.getMetaData();
@@ -83,8 +84,9 @@ public class QueryRunner {
 				rsColumn = rsmd.getColumnName(i);
 			}
 			String typeName = rsmd.getColumnTypeName(i);
+			int sqlType = rsmd.getColumnType(i);
 			if (excludeColumnFromCSV(rsColumn) == false) {
-				addCSVColumnConfig(rsColumn, i, typeName);
+				addCSVColumnConfig(rsColumn, i, typeName, sqlType);
 			}
 		}
 	}
@@ -135,12 +137,17 @@ public class QueryRunner {
 		if (resultset == null) {
 			throw new IllegalStateException("No resultset available");
 		}
-		boolean hasNext = resultset.next();
-		if (hasNext) {
-			extractValuesForCSV(resultset);
-			extractSparatedValues(resultset);
+		try {
+			boolean hasNext = resultset.next();
+			if (hasNext) {
+				extractValuesForCSV(resultset);
+				extractSparatedValues(resultset);
+			}
+			return hasNext;
+		} catch (Exception e) {
+			close();
+			throw e;
 		}
-		return hasNext;
 	}
 	
 	public String getCSVLine() {
@@ -154,7 +161,7 @@ public class QueryRunner {
 	 */
 	public Object getOutputValue(String outgoingSchemaColumn, boolean nullable) throws Exception {
 		if (oneResult == null || oneResult.isEmpty()) {
-			throw new IllegalStateException("No resut values available. We expect to have one result record but there is no one.");
+			throw new IllegalStateException("No result values available. We expect to have one result record but there is no one.");
 		} else {
 			Object value = oneResult.get(outgoingSchemaColumn);
 			if (value == null && nullable == false) {
@@ -202,6 +209,28 @@ public class QueryRunner {
 	public Date getOutputValueAsDate(String outgoingSchemaColumn, boolean nullable, String pattern) throws Exception {
 		Object value = getOutputValue(outgoingSchemaColumn, nullable);
 		return typeUtil.convertToDate(value, pattern, null);
+	}
+
+	public Byte getOutputValueAsByte(String outgoingSchemaColumn, boolean nullable) throws Exception {
+		Object value = getOutputValue(outgoingSchemaColumn, nullable);
+		return typeUtil.convertToByte(value, null);
+	}
+
+	public Character getOutputValueAsCharacter(String outgoingSchemaColumn, boolean nullable) throws Exception {
+		Object value = getOutputValue(outgoingSchemaColumn, nullable);
+		return typeUtil.convertToChar(value, null);
+	}
+
+	public byte[] getOutputValueAsBytes(String outgoingSchemaColumn, boolean nullable) throws Exception {
+		Object value = getOutputValue(outgoingSchemaColumn, nullable);
+		return typeUtil.convertToBytes(value);
+	}
+
+	/**
+	 * The value as delivered by the JDBC driver, for schema types without own conversion (Object, List, Document ...).
+	 */
+	public Object getOutputValueAsObject(String outgoingSchemaColumn, boolean nullable) throws Exception {
+		return getOutputValue(outgoingSchemaColumn, nullable);
 	}
 
 	public Short getOutputValueAsShort(String outgoingSchemaColumn, boolean nullable) throws Exception {
