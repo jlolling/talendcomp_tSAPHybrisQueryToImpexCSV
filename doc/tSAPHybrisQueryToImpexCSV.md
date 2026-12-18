@@ -2,7 +2,7 @@
 
 Talend component that runs any SQL query and turns every result row into a data line in the CSV format of SAP Hybris (SAP Commerce) Impex files. Selected columns can be delivered separately in the output flow, for example as keys.
 
-> **Applies to:** component version 1.3 (`pom.xml`), code state December 2026.
+> **Applies to:** component version 2.0 (`pom.xml`), code state December 2026.
 
 ## Contents
 
@@ -31,7 +31,7 @@ The CSV line is the data part of an Impex file. The header line (`INSERT_UPDATE 
 
 ## Installation
 
-- Since version 1.3 the component is built for **Java 17**. It needs a Talend Studio and a job runtime with Java 17 (Talend 8 or [Talaxie](https://talaxie.github.io/)).
+- Since version 2.0 the component is built for **Java 17**. It needs a Talend Studio and a job runtime with Java 17 (Talend 8 or [Talaxie](https://talaxie.github.io/)).
 - Download the component from the [Releases](https://github.com/jlolling/talendcomp_tSAPHybrisQueryToImpexCSV/releases) of the project, or build it with `mvn install` (folder `target/components/tSAPHybrisQueryToImpexCSV`).
 - Copy the folder `tSAPHybrisQueryToImpexCSV` into the user component folder of your Studio.
 - The component is in the palette under **Business/Hybris**.
@@ -151,4 +151,4 @@ The query comes from a file (`tFileInputRaw`) into a context variable. The compo
 | `Fail to extract value from resultset for column=...` | A value of the CSV line could not be read with the detected type. The message names the column and its types. |
 | `Finish query failed: ...` | Closing the query or the commit failed (auto commit off), for example because the connection was lost. |
 | `Get value for column: <col> failed: ...` | The schema column does not exist in the query result, its value is `null` but the column is not nullable, or the value cannot be converted to the schema type. |
-| A field like `oracle.sql.CLOB@...` in the CSV line | Fixed in version 1.3. |
+| A field like `oracle.sql.CLOB@...` in the CSV line | Fixed in version 2.0. |
