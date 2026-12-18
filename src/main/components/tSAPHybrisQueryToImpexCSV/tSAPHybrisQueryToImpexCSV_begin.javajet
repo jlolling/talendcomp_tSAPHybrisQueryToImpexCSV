@@ -55,10 +55,25 @@
 		if (name.equalsIgnoreCase(csvColumn)) {
 			continue;
 		} 
-		Map<String, String> config = configList.get(i);
-		boolean exclude = "true".equals(config.get("EXCLUDE_FROM_CSV")); %>
+		// the row of the column configuration for this schema column (default: exclude)
+		boolean exclude = true;
+		if (configList != null) {
+			for (Map<String, String> config : configList) {
+				if (name.equals(config.get("SCHEMA_COLUMN"))) {
+					exclude = "true".equals(config.get("EXCLUDE_FROM_CSV"));
+					break;
+				}
+			}
+		} %>
 	<%=cid%>.addSeparatedColumn("<%=name%>", <%=exclude%>);
-<%	} %>
+<%		if (exclude == false && mc.getTalendType().equals("id_Date")) {
+			// the date pattern of the schema is the format of this column in the CSV line
+			String pattern = mc.getPattern();
+			if (pattern != null && pattern.trim().isEmpty() == false) { %>
+	<%=cid%>.setCSVDatePattern("<%=name%>", <%=pattern%>);
+<%			}
+		}
+	} %>
 	// run query
 	<%=cid%>.setConnection((java.sql.Connection) globalMap.get("conn_<%=connectionName%>"));
 	try {
@@ -78,6 +93,13 @@
 			String name = mc.getLabel();
 			String javaClassName = mc.getTalendType().substring(3);
 			boolean isDateValue = javaClassName.contains("Date");
+			// getter of QueryRunner for the schema type, the other types get the value as delivered by the driver
+			String getter = null;
+			if ("byte[]".equals(javaClassName)) {
+				getter = "Bytes";
+			} else if (java.util.Arrays.asList("String", "Integer", "Long", "Double", "Float", "BigDecimal", "Boolean", "Short", "Byte", "Character", "Object").contains(javaClassName)) {
+				getter = javaClassName;
+			}
 			boolean isNullable = mc.isNullable(); %>
 		try {
 <%			if (name.equalsIgnoreCase(csvColumn)) { %>
@@ -88,11 +110,14 @@
 					pattern = "null";
 				} %>
 		<%=conn.getName()%>.<%=mc.getLabel()%> = <%=cid%>.getOutputValueAsDate("<%=name%>",<%=isNullable%>,<%=pattern%>);
+<%			} else if (getter != null) { %>
+		<%=conn.getName()%>.<%=mc.getLabel()%> = <%=cid%>.getOutputValueAs<%=getter%>("<%=name%>",<%=isNullable%>);
 <%			} else { %>
-		<%=conn.getName()%>.<%=mc.getLabel()%> = <%=cid%>.getOutputValueAs<%=javaClassName%>("<%=name%>",<%=isNullable%>);
+		<%=conn.getName()%>.<%=mc.getLabel()%> = (<%=JavaTypesManager.getTypeToGenerate(mc.getTalendType(), true)%>) <%=cid%>.getOutputValueAsObject("<%=name%>",<%=isNullable%>);
 <%			} %>
 		} catch (Exception ve) {
 			String message = "Get value for column: <%=name%> failed: " + ve.getMessage();
+			<%=cid%>.close();
 			globalMap.put("<%=cid%>_ERROR_MESSAGE", message);
 			throw new Exception(message, ve);
 		}

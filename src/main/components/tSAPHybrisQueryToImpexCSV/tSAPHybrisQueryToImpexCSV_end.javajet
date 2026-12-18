@@ -23,5 +23,11 @@
     if (mainConnName != null) { %>
 	} // end while <%=cid%>
 <%  } %>
-	<%=cid%>.close();
+	try {
+		// closes the query and commits if the connection does not use auto commit
+		<%=cid%>.finish();
+	} catch (Exception e) {
+		globalMap.put("<%=cid%>_ERROR_MESSAGE", "Finish query failed: " + e.getMessage());
+		throw e;
+	}
 	globalMap.put("<%=cid%>_NB_LINE", nb_line_<%=cid%>); 

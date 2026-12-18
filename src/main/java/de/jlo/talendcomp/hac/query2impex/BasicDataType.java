@@ -138,7 +138,8 @@ public class BasicDataType {
 			return BasicDataType.INTEGER;
 		} else if (type == Types.BIGINT) {
 			return BasicDataType.LONG;
-		} else if (type == Types.DATE || type == Types.TIME || type == Types.TIMESTAMP) {
+		} else if (type == Types.DATE || type == Types.TIME || type == Types.TIMESTAMP
+				|| type == Types.TIMESTAMP_WITH_TIMEZONE || type == Types.TIME_WITH_TIMEZONE) {
 			return BasicDataType.DATE;
 		} else if (type == Types.CLOB || type == Types.NCLOB || type == Types.LONGNVARCHAR
 				|| type == Types.LONGVARCHAR) {

@@ -85,7 +85,7 @@ public final class TypeUtil {
 		} else if ("false".equals(value)) {
 			return Boolean.FALSE;
 		} else if ("t".equals(value)) {
-			return Boolean.FALSE;
+			return Boolean.TRUE;
 		} else if ("f".equals(value)) {
 			return Boolean.FALSE;
 		} else if ("1".equals(value)) {
@@ -195,8 +195,8 @@ public final class TypeUtil {
 			}
 			return (String) value;
 		} else if (value instanceof Number) {
-			DecimalFormat decfrm = getNumberFormat(locale);
-			return decfrm.format(value);
+			// all digits, no grouping and no exponent
+			return toPlainString((Number) value);
 		} else if (value instanceof Date) {
 			return sdf.format((Date) value);
 		} else if (value != null) {
@@ -329,23 +329,60 @@ public final class TypeUtil {
 			return (BigDecimal) decfrm.parse(valueStr, pp);
 		} else if (value instanceof BigDecimal) {
 			return (BigDecimal) value;
-		} else if (value instanceof Long) {
-			Number valueNum = (Number) value;
-			return new BigDecimal(valueNum.longValue());
-		} else if (value instanceof Integer) {
-			Number valueNum = (Number) value;
-			return new BigDecimal(valueNum.intValue());
-		} else if (value instanceof Short) {
-			Number valueNum = (Number) value;
-			return new BigDecimal(valueNum.shortValue());
-		} else if (value instanceof Double) {
-			Number valueNum = (Number) value;
-			return new BigDecimal(valueNum.doubleValue());
-		} else if (value instanceof Float) {
-			Number valueNum = (Number) value;
-			return new BigDecimal(valueNum.floatValue());
+		} else if (value instanceof Number) {
+			// via the decimal text: a Double 0.1 becomes 0.1 and not the binary approximation
+			return new BigDecimal(value.toString());
 		} else if (value != null) {
 			throw new Exception("Cannot convert: " + value + " of type: " + value.getClass().getName() + " into BigDecimal");
+		} else {
+			return null;
+		}
+	}
+
+	/**
+	 * Converts a number to text with all digits, without grouping and exponent.
+	 * Double and Float are converted with their shortest decimal text (0.1 and not 0.1000000000000000055).
+	 */
+	public static String toPlainString(Number value) {
+		if (value instanceof BigDecimal) {
+			return ((BigDecimal) value).toPlainString();
+		} else if (value instanceof Double || value instanceof Float) {
+			double d = value.doubleValue();
+			if (Double.isNaN(d) || Double.isInfinite(d)) {
+				return value.toString();
+			}
+			return new BigDecimal(value.toString()).toPlainString();
+		} else {
+			return value.toString();
+		}
+	}
+
+	public Byte convertToByte(Object value, String locale) throws Exception {
+		if (value instanceof String) {
+			String valueStr = (String) value;
+			if (valueStr.isEmpty()) {
+				return null;
+			}
+			return Byte.valueOf(valueStr.trim());
+		} else if (value instanceof Number) {
+			return ((Number) value).byteValue();
+		} else if (value != null) {
+			throw new Exception("Cannot convert: " + value + " of type: " + value.getClass().getName() + " into Byte");
+		} else {
+			return null;
+		}
+	}
+
+	public byte[] convertToBytes(Object value) throws Exception {
+		if (value instanceof byte[]) {
+			return (byte[]) value;
+		} else if (value instanceof java.sql.Blob) {
+			java.sql.Blob blob = (java.sql.Blob) value;
+			return blob.getBytes(1, (int) blob.length());
+		} else if (value instanceof String) {
+			return ((String) value).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+		} else if (value != null) {
+			throw new Exception("Cannot convert: " + value + " of type: " + value.getClass().getName() + " into byte[]");
 		} else {
 			return null;
 		}

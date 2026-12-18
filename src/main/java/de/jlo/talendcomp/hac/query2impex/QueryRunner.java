@@ -26,6 +26,8 @@ public class QueryRunner {
 	private StringBuilder csvLine = new StringBuilder();
 	private String datePattern = "yyyy-MM-dd";
 	private SimpleDateFormat sdf = new SimpleDateFormat(datePattern);
+	/** date formats for the CSV line by result column name (lower case), from the patterns of the schema */
+	private Map<String, SimpleDateFormat> csvDateFormats = new HashMap<>();
 	private int fetchSize = 10000;
 	
 	public void addSeparatedColumn(String name, Boolean excluded) {
@@ -33,6 +35,22 @@ public class QueryRunner {
 		sc.setColumnName(name);
 		sc.setExcludeFromCSV(excluded);
 		listConfiguredColumns.add(sc);
+	}
+	
+	/**
+	 * Sets the date format of a result column in the CSV line. Without it the format is yyyy-MM-dd.
+	 * @param column the name of the column (case is ignored)
+	 * @param pattern a SimpleDateFormat pattern, null or empty: the default
+	 */
+	public void setCSVDatePattern(String column, String pattern) {
+		if (column == null) {
+			return;
+		}
+		if (pattern == null || pattern.trim().isEmpty()) {
+			csvDateFormats.remove(column.toLowerCase());
+		} else {
+			csvDateFormats.put(column.toLowerCase(), new SimpleDateFormat(pattern));
+		}
 	}
 	
 	private boolean excludeColumnFromCSV(String column) {
@@ -46,11 +64,11 @@ public class QueryRunner {
 		return false;
 	}
 	
-	private void addCSVColumnConfig(String column, int position, String type) {
+	private void addCSVColumnConfig(String column, int position, String type, int sqlType) {
 		CSVColumnConfig c = new CSVColumnConfig();
 		c.setColumnName(column);
 		c.setPosition(position);
-		c.setDBType(type);
+		c.setDBType(type, sqlType);
 		listCSVColumns.add(c);
 //		System.out.println(c);
 	}
@@ -58,7 +76,7 @@ public class QueryRunner {
 	public void executeQuery(String query) throws Exception {
 		this.query = query;
 		if (query == null || query.trim().isEmpty()) {
-			throw new IllegalStateException("No  given!");
+			throw new IllegalStateException("No query given!");
 		}
 		if (conn == null) {
 			throw new IllegalStateException("No connection given!");
@@ -66,7 +84,7 @@ public class QueryRunner {
 		if (conn.isClosed()) {
 			throw new IllegalStateException("Connection is closed already");
 		}
-		conn.setAutoCommit(true);
+		// the auto commit mode of the connection is not changed, it is shared with other components
 		stat = conn.createStatement();
 		stat.setFetchSize(fetchSize);
 		resultset = null;
@@ -74,6 +92,7 @@ public class QueryRunner {
 			resultset = stat.executeQuery(query);
 			resultset.setFetchSize(fetchSize);
 		} catch (Exception e) {
+			close();
 			throw new Exception("Execute query failed: " + e.getMessage() + " query: \n" + query, e);
 		}
 		rsmd = resultset.getMetaData();
@@ -83,8 +102,9 @@ public class QueryRunner {
 				rsColumn = rsmd.getColumnName(i);
 			}
 			String typeName = rsmd.getColumnTypeName(i);
+			int sqlType = rsmd.getColumnType(i);
 			if (excludeColumnFromCSV(rsColumn) == false) {
-				addCSVColumnConfig(rsColumn, i, typeName);
+				addCSVColumnConfig(rsColumn, i, typeName, sqlType);
 			}
 		}
 	}
@@ -100,9 +120,15 @@ public class QueryRunner {
 					if (conf.isBoolean()) {
 						csvLine.append(rs.getBoolean(conf.getPosition()));
 					} else if (conf.isDate()) {
-						csvLine.append(sdf.format(rs.getDate(conf.getPosition())));
+						java.util.Date d = conf.isTimeOnly() ? rs.getTime(conf.getPosition()) : rs.getTimestamp(conf.getPosition());
+						SimpleDateFormat df = csvDateFormats.get(conf.getColumnName().toLowerCase());
+						csvLine.append((df != null ? df : sdf).format(d));
 					} else if (conf.isDouble()) {
-						csvLine.append(rs.getDouble(conf.getPosition()));
+						if (conf.isExactDecimal()) {
+							csvLine.append(rs.getBigDecimal(conf.getPosition()).toPlainString());
+						} else {
+							csvLine.append(TypeUtil.toPlainString(rs.getDouble(conf.getPosition())));
+						}
 					} else if (conf.isInteger()) {
 						csvLine.append(rs.getInt(conf.getPosition()));
 					} else if (conf.isLong()) {
@@ -115,7 +141,18 @@ public class QueryRunner {
 							csvLine.append("\"");
 						}
 					} else {
-						csvLine.append(test.toString());
+						// other types as text, quoted if the value would break the line
+						String value = rs.getString(conf.getPosition());
+						if (value == null) {
+							value = test.toString();
+						}
+						if (value.indexOf(';') >= 0 || value.indexOf('"') >= 0 || value.indexOf('\n') >= 0 || value.indexOf('\r') >= 0) {
+							csvLine.append("\"");
+							csvLine.append(value.replace("\"", "\"\""));
+							csvLine.append("\"");
+						} else {
+							csvLine.append(value);
+						}
 					}
 				}
 			} catch (Exception e) {
@@ -135,12 +172,17 @@ public class QueryRunner {
 		if (resultset == null) {
 			throw new IllegalStateException("No resultset available");
 		}
-		boolean hasNext = resultset.next();
-		if (hasNext) {
-			extractValuesForCSV(resultset);
-			extractSparatedValues(resultset);
+		try {
+			boolean hasNext = resultset.next();
+			if (hasNext) {
+				extractValuesForCSV(resultset);
+				extractSparatedValues(resultset);
+			}
+			return hasNext;
+		} catch (Exception e) {
+			close();
+			throw e;
 		}
-		return hasNext;
 	}
 	
 	public String getCSVLine() {
@@ -154,7 +196,7 @@ public class QueryRunner {
 	 */
 	public Object getOutputValue(String outgoingSchemaColumn, boolean nullable) throws Exception {
 		if (oneResult == null || oneResult.isEmpty()) {
-			throw new IllegalStateException("No resut values available. We expect to have one result record but there is no one.");
+			throw new IllegalStateException("No result values available. We expect to have one result record but there is no one.");
 		} else {
 			Object value = oneResult.get(outgoingSchemaColumn);
 			if (value == null && nullable == false) {
@@ -204,11 +246,47 @@ public class QueryRunner {
 		return typeUtil.convertToDate(value, pattern, null);
 	}
 
+	public Byte getOutputValueAsByte(String outgoingSchemaColumn, boolean nullable) throws Exception {
+		Object value = getOutputValue(outgoingSchemaColumn, nullable);
+		return typeUtil.convertToByte(value, null);
+	}
+
+	public Character getOutputValueAsCharacter(String outgoingSchemaColumn, boolean nullable) throws Exception {
+		Object value = getOutputValue(outgoingSchemaColumn, nullable);
+		return typeUtil.convertToChar(value, null);
+	}
+
+	public byte[] getOutputValueAsBytes(String outgoingSchemaColumn, boolean nullable) throws Exception {
+		Object value = getOutputValue(outgoingSchemaColumn, nullable);
+		return typeUtil.convertToBytes(value);
+	}
+
+	/**
+	 * The value as delivered by the JDBC driver, for schema types without own conversion (Object, List, Document ...).
+	 */
+	public Object getOutputValueAsObject(String outgoingSchemaColumn, boolean nullable) throws Exception {
+		return getOutputValue(outgoingSchemaColumn, nullable);
+	}
+
 	public Short getOutputValueAsShort(String outgoingSchemaColumn, boolean nullable) throws Exception {
 		Object value = getOutputValue(outgoingSchemaColumn, nullable);
 		return typeUtil.convertToShort(value, null);
 	}
 
+	/**
+	 * Closes the result set and the statement and commits if the connection does not use auto commit.
+	 * Called at the end of the query, after the last row.
+	 */
+	public void finish() throws Exception {
+		close();
+		if (conn != null && conn.isClosed() == false && conn.getAutoCommit() == false) {
+			conn.commit();
+		}
+	}
+
+	/**
+	 * Closes the result set and the statement, without commit (used if the query fails).
+	 */
 	public void close() {
 		if (resultset != null) {
 			try {
