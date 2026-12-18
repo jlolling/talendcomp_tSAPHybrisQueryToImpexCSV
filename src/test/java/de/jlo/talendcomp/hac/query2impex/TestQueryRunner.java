@@ -50,6 +50,7 @@ public class TestQueryRunner {
 				throw new java.sql.SQLException("column not found: " + args[0]);
 			case "getBoolean": return Boolean.TRUE.equals(values[(Integer) args[0] - 1]);
 			case "getDouble": return ((Number) values[(Integer) args[0] - 1]).doubleValue();
+			case "getBigDecimal": return (BigDecimal) values[(Integer) args[0] - 1];
 			case "getString": {
 				Object v = values[(Integer) args[0] - 1];
 				if (v instanceof Clob) {
@@ -121,7 +122,7 @@ public class TestQueryRunner {
 		r.executeQuery("select id, flag from t");
 		r.next();
 		// FLAG: the JDBC type OTHER is unknown, the type name BOOL makes it a boolean
-		assertEquals(";5.0;true", r.getCSVLine());
+		assertEquals(";5;true", r.getCSVLine());
 	}
 
 	@Test

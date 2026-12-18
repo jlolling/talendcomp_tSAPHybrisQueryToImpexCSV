@@ -66,7 +66,14 @@
 			}
 		} %>
 	<%=cid%>.addSeparatedColumn("<%=name%>", <%=exclude%>);
-<%	} %>
+<%		if (exclude == false && mc.getTalendType().equals("id_Date")) {
+			// the date pattern of the schema is the format of this column in the CSV line
+			String pattern = mc.getPattern();
+			if (pattern != null && pattern.trim().isEmpty() == false) { %>
+	<%=cid%>.setCSVDatePattern("<%=name%>", <%=pattern%>);
+<%			}
+		}
+	} %>
 	// run query
 	<%=cid%>.setConnection((java.sql.Connection) globalMap.get("conn_<%=connectionName%>"));
 	try {

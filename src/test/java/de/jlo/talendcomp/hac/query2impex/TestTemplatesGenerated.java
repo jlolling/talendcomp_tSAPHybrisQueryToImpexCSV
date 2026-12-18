@@ -179,10 +179,10 @@ public class TestTemplatesGenerated {
 				"\"select code, name, price, qty, created, active from product order by code\"", true, "qty");
 		List<Object[]> out = job.run(connection);
 		assertEquals(3, out.size());
-		assertArrayEquals(new Object[] { "P1", 3, ";\"Say \"\"hi\"\"\";12.5;3;2019-05-24;true" }, out.get(0));
+		assertArrayEquals(new Object[] { "P1", 3, ";\"Say \"\"hi\"\"\";12.50;3;2019-05-24;true" }, out.get(0));
 		assertArrayEquals(new Object[] { "P2", null, ";;;;;" }, out.get(1));
 		// an empty string is written like null
-		assertArrayEquals(new Object[] { "P3", 0, ";;100.0;0;2019-05-25;false" }, out.get(2));
+		assertArrayEquals(new Object[] { "P3", 0, ";;100.00;0;2019-05-25;false" }, out.get(2));
 		assertEquals(3, job.getGlobalMap().get("tSAPHybrisQueryToImpexCSV_1_NB_LINE"));
 		assertEquals("select code, name, price, qty, created, active from product order by code",
 				job.getGlobalMap().get("tSAPHybrisQueryToImpexCSV_1_QUERY"));
@@ -220,6 +220,79 @@ public class TestTemplatesGenerated {
 		QueryJob job = createJob(schema, "csv", "\"select code, stock, rate from product where code = 'P1'\"", true);
 		List<Object[]> out = job.run(connection);
 		assertEquals(";1234567;0.12345", out.get(0)[1]);
+	}
+
+	/**
+	 * NUMERIC is written exactly, DOUBLE without exponent.
+	 */
+	@Test
+	public void testExactNumbersInCsv() throws Exception {
+		FakeMetadataTable schema = new FakeMetadataTable("schema")
+				.addColumn("csv", "id_String", true);
+		QueryJob job = createJob(schema, "csv", "\"select cast(12345678901234567890.12 as numeric(30,2)), cast(1.0E10 as double precision), cast(100 as numeric(10,0))\"", true);
+		List<Object[]> out = job.run(connection);
+		assertEquals(";12345678901234567890.12;10000000000;100", out.get(0)[0]);
+	}
+
+	/**
+	 * A Date column of the schema which is also part of the CSV line: its pattern is the format in the CSV line.
+	 */
+	@Test
+	public void testDatePatternFromSchema() throws Exception {
+		FakeMetadataTable schema = new FakeMetadataTable("schema")
+				.addColumn(new FakeMetadataColumn("created", "id_Date").pattern("\"dd.MM.yyyy HH:mm\""))
+				.addColumn("csv", "id_String", true);
+		QueryJob job = createJob(schema, "csv", "\"select code, created, cast(created as date) as created_day from product where code = 'P1'\"", true, "created");
+		List<Object[]> out = job.run(connection);
+		// created_day is not in the schema: default format
+		assertEquals(";\"P1\";24.05.2019 10:30;2019-05-24", out.get(0)[1]);
+		assertEquals(DF.parse("2019-05-24 10:30:00"), out.get(0)[0]);
+	}
+
+	/**
+	 * Values of other types are quoted if they contain a separator, a quote or a line break.
+	 */
+	@Test
+	public void testOtherTypesQuotedIfNeeded() throws Exception {
+		FakeMetadataTable schema = new FakeMetadataTable("schema")
+				.addColumn("csv", "id_String", true);
+		QueryJob job = createJob(schema, "csv", "\"select json '{\\\"a\\\":\\\"x;y\\\"}', json '1'\"", true);
+		List<Object[]> out = job.run(connection);
+		assertEquals(";\"{\"\"a\"\":\"\"x;y\"\"}\";1", out.get(0)[0]);
+	}
+
+	/**
+	 * The auto commit mode of the connection is not changed. Without auto commit the component commits at the end.
+	 */
+	@Test
+	public void testCommitAtEndWithoutAutoCommit() throws Exception {
+		try (Connection c = DriverManager.getConnection("jdbc:h2:mem:impex;DB_CLOSE_DELAY=-1");
+				Connection other = DriverManager.getConnection("jdbc:h2:mem:impex;DB_CLOSE_DELAY=-1")) {
+			c.setAutoCommit(false);
+			try (Statement st = c.createStatement()) {
+				st.execute("create table if not exists tx_test (id integer)");
+				c.commit();
+				st.execute("insert into tx_test values (1)"); // not committed yet
+			}
+			FakeMetadataTable schema = new FakeMetadataTable("schema")
+					.addColumn("csv", "id_String", true);
+			QueryJob job = createJob(schema, "csv", "\"select code from product\"", true);
+			job.run(c);
+			assertTrue("auto commit must stay off", c.getAutoCommit() == false);
+			try (Statement st = other.createStatement(); java.sql.ResultSet rs = st.executeQuery("select count(*) from tx_test")) {
+				rs.next();
+				assertEquals("the insert is committed at the end of the query", 1, rs.getInt(1));
+			}
+		}
+	}
+
+	@Test
+	public void testAutoCommitStaysOn() throws Exception {
+		FakeMetadataTable schema = new FakeMetadataTable("schema")
+				.addColumn("csv", "id_String", true);
+		QueryJob job = createJob(schema, "csv", "\"select code from product\"", true);
+		job.run(connection);
+		assertTrue(connection.getAutoCommit());
 	}
 
 	/**

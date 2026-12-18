@@ -6,6 +6,8 @@ public class CSVColumnConfig {
 	private int position = 0;
 	private String type = null;
 	private BasicDataType basicType = null; 
+	private boolean exactDecimal = false;
+	private boolean timeOnly = false;
 	
 	public String getColumnName() {
 		return columnName;
@@ -38,7 +40,27 @@ public class CSVColumnConfig {
 		basicType = BasicDataType.getBasicTypeByTypeObjects(sqlType);
 		if (basicType == BasicDataType.UNKNOWN && type != null) {
 			basicType = BasicDataType.getBasicTypeObjectByName(type);
+			String name = type.toUpperCase();
+			exactDecimal = basicType == BasicDataType.DOUBLE && (name.contains("NUM") || name.contains("DEC"));
+			timeOnly = basicType == BasicDataType.DATE && name.equals("TIME");
+		} else {
+			exactDecimal = sqlType == java.sql.Types.NUMERIC || sqlType == java.sql.Types.DECIMAL;
+			timeOnly = sqlType == java.sql.Types.TIME || sqlType == java.sql.Types.TIME_WITH_TIMEZONE;
 		}
+	}
+	
+	/**
+	 * @return true for NUMERIC and DECIMAL: the value is read as BigDecimal and written exactly
+	 */
+	public boolean isExactDecimal() {
+		return exactDecimal;
+	}
+	
+	/**
+	 * @return true for TIME columns: read with getTime instead of getTimestamp
+	 */
+	public boolean isTimeOnly() {
+		return timeOnly;
 	}
 	
 	/**
